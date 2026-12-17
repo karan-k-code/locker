@@ -7,9 +7,14 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 
+/// <summary>
+/// CLI entry point and cryptography/archive engine for locking and unlocking folders.
+/// </summary>
 class Program
 {
     private const string LockedExtension = ".locked";
+
+    // v2 file header signature ("LCKR\0\x02") to distinguish authenticated v2 archives from legacy v1 files.
     private static readonly byte[] MagicV2 = { (byte)'L', (byte)'C', (byte)'K', (byte)'R', 0x00, 0x02 };
 
     private const int SaltSize = 16;
@@ -19,8 +24,11 @@ class Program
     private const int BufferSize = 64 * 1024;
 
     private const int IterationsV1 = 100_000;
-    private const int IterationsV2 = 600_000;
+    private const int IterationsV2 = 600_000; // OWASP-recommended PBKDF2-HMAC-SHA256 iteration count
 
+    /// <summary>
+    /// Parses CLI arguments, dispatches lock/unlock commands, and returns a standard process exit code.
+    /// </summary>
     static int Main(string[] args)
     {
         if (!TryParseArgs(args, out string command, out string targetPath, out bool keepOriginal, out bool showHelp, out bool showVersion))
@@ -68,6 +76,9 @@ class Program
         }
     }
 
+    /// <summary>
+    /// Parses CLI flags and expects two positional arguments: &lt;lock|unlock&gt; and &lt;path&gt;.
+    /// </summary>
     static bool TryParseArgs(string[] args, out string command, out string targetPath, out bool keepOriginal, out bool showHelp, out bool showVersion)
     {
         command = string.Empty;
@@ -116,11 +127,15 @@ class Program
         return command is "lock" or "unlock";
     }
 
+    /// <summary>
+    /// Validates the target folder path, prompts for password confirmation, and locks the folder.
+    /// </summary>
     static bool HandleLock(string rawPath, bool keepOriginal)
     {
         string fullPath = Path.GetFullPath(rawPath);
         string folderPath = fullPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
+        // Guard against locking and deleting a drive or filesystem root (e.g., C:\).
         if (string.Equals(fullPath, Path.GetPathRoot(fullPath), StringComparison.OrdinalIgnoreCase) ||
             Path.GetDirectoryName(folderPath) is null)
         {
@@ -156,6 +171,9 @@ class Program
         return true;
     }
 
+    /// <summary>
+    /// Validates the locked archive path, prompts for the password, and unlocks it into the output folder.
+    /// </summary>
     static bool HandleUnlock(string rawPath, bool keepOriginal)
     {
         string lockedFile = Path.GetFullPath(rawPath);
@@ -187,10 +205,15 @@ class Program
         return true;
     }
 
+    /// <summary>
+    /// Compresses <paramref name="folderPath"/> into a temporary ZIP, encrypts it to <paramref name="lockedFile"/>,
+    /// and optionally deletes the source folder only after the locked archive is safely finalized.
+    /// </summary>
     static void LockFolder(string folderPath, string lockedFile, string password, bool keepOriginal)
     {
         string parentDir = Path.GetDirectoryName(folderPath)!;
         string folderName = Path.GetFileName(folderPath);
+        // Use GUID-scoped hidden temp files so concurrent runs or interrupted operations never collide with user files.
         string token = Guid.NewGuid().ToString("N");
         string tempZip = Path.Combine(parentDir, $".{folderName}.{token}.tmp.zip");
         string tempLocked = Path.Combine(parentDir, $".{folderName}.{token}.tmp.locked");
@@ -201,6 +224,7 @@ class Program
             Console.WriteLine("Folder ko compress aur encrypt kiya ja raha hai...");
             ZipFile.CreateFromDirectory(folderPath, tempZip, CompressionLevel.Optimal, includeBaseDirectory: false);
             EncryptFile(tempZip, tempLocked, password);
+            // Move atomically only after encryption and HMAC writing succeed.
             File.Move(tempLocked, lockedFile);
         }
         finally
@@ -227,6 +251,10 @@ class Program
         Console.WriteLine($"Success! Folder lock ho gaya: {lockedFile} ({FormatBytes(finalSize)}, {sw.Elapsed.TotalSeconds:F2}s)");
     }
 
+    /// <summary>
+    /// Decrypts <paramref name="lockedFile"/> to a temporary ZIP, extracts into a staging directory,
+    /// moves it to <paramref name="outputFolder"/> atomically, and optionally deletes the locked file.
+    /// </summary>
     static void UnlockFolder(string lockedFile, string outputFolder, string password, bool keepOriginal)
     {
         string parentDir = Path.GetDirectoryName(outputFolder) ?? Directory.GetCurrentDirectory();
@@ -242,6 +270,7 @@ class Program
             DecryptFile(lockedFile, tempZip, password);
             Directory.CreateDirectory(tempExtractDir);
             ZipFile.ExtractToDirectory(tempZip, tempExtractDir);
+            // Move staging directory only after full extraction succeeds to avoid leaving partial output folders.
             Directory.Move(tempExtractDir, outputFolder);
         }
         finally
@@ -267,10 +296,15 @@ class Program
         Console.WriteLine($"Success! Folder unlock ho gaya: {outputFolder} ({sw.Elapsed.TotalSeconds:F2}s)");
     }
 
+    /// <summary>
+    /// Encrypts <paramref name="inputFile"/> using v2 Encrypt-then-MAC format:
+    /// [MagicV2 (6B)] [Salt (16B)] [IV (16B)] [AES-256-CBC Ciphertext] [HMAC-SHA256 Tag (32B)].
+    /// </summary>
     static void EncryptFile(string inputFile, string outputFile, string password)
     {
         byte[] salt = RandomNumberGenerator.GetBytes(SaltSize);
         byte[] iv = RandomNumberGenerator.GetBytes(IvSize);
+        // Derive 64 bytes: first 32 bytes for AES-256 encryption, next 32 bytes for HMAC-SHA256 authentication.
         byte[] keyMaterial = Rfc2898DeriveBytes.Pbkdf2(password, salt, IterationsV2, HashAlgorithmName.SHA256, KeySize * 2);
 
         try
@@ -311,6 +345,9 @@ class Program
         }
     }
 
+    /// <summary>
+    /// Detects the file format by checking the v2 magic header and dispatches to v2 or legacy v1 decryption.
+    /// </summary>
     static void DecryptFile(string inputFile, string outputFile, string password)
     {
         using var inputStream = new FileStream(inputFile, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -331,10 +368,14 @@ class Program
         DecryptV1(inputStream, outputFile, password);
     }
 
+    /// <summary>
+    /// Verifies the trailing HMAC-SHA256 tag in constant time before decrypting v2 ciphertext.
+    /// </summary>
     static void DecryptV2(FileStream inputStream, string outputFile, string password)
     {
         int headerSize = MagicV2.Length + SaltSize + IvSize;
         long ciphertextLength = inputStream.Length - headerSize - HmacSize;
+        // AES-CBC ciphertext with PKCS7 padding must always be a positive multiple of the 16-byte block size.
         if (ciphertextLength <= 0 || ciphertextLength % 16 != 0)
         {
             throw new CryptographicException("Invalid file format or corrupted data.");
@@ -367,6 +408,7 @@ class Program
                 inputStream.Position = headerSize;
                 using var aes = CreateAes(aesKey, iv);
                 using var outputStream = new FileStream(outputFile, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                // Write-mode CryptoStream + CopyExactBytes ensures the trailing 32-byte HMAC is never fed into AES as ciphertext.
                 using var cryptoStream = new CryptoStream(outputStream, aes.CreateDecryptor(), CryptoStreamMode.Write, leaveOpen: true);
 
                 CopyExactBytes(inputStream, cryptoStream, ciphertextLength);
@@ -384,6 +426,9 @@ class Program
         }
     }
 
+    /// <summary>
+    /// Backward-compatible decryption for legacy v1 archives (raw salt + IV + AES-256-CBC, 100k PBKDF2 iterations).
+    /// </summary>
     static void DecryptV1(FileStream inputStream, string outputFile, string password)
     {
         if (inputStream.Length < SaltSize + IvSize + 16)
@@ -410,6 +455,9 @@ class Program
         }
     }
 
+    /// <summary>
+    /// Creates an AES-256-CBC cipher configured with PKCS7 padding.
+    /// </summary>
     static Aes CreateAes(byte[] key, byte[] iv)
     {
         var aes = Aes.Create();
@@ -421,6 +469,9 @@ class Program
         return aes;
     }
 
+    /// <summary>
+    /// Streams <paramref name="bytesToHash"/> from <paramref name="stream"/> into an incremental HMAC-SHA256 tag.
+    /// </summary>
     static byte[] ComputeHmac(Stream stream, long bytesToHash, byte[] macKey)
     {
         using var hmac = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, macKey);
@@ -432,6 +483,9 @@ class Program
         return hmac.GetHashAndReset();
     }
 
+    /// <summary>
+    /// Copies an exact byte count from <paramref name="source"/> to <paramref name="destination"/> without reading past the boundary.
+    /// </summary>
     static void CopyExactBytes(Stream source, Stream destination, long bytesToCopy)
     {
         ReadExactChunked(
@@ -441,6 +495,9 @@ class Program
             "Unexpected end of stream while decrypting.");
     }
 
+    /// <summary>
+    /// Shared constant-memory chunk reader that throws if EOF is reached before <paramref name="totalBytes"/> are read.
+    /// </summary>
     static void ReadExactChunked(Stream stream, long totalBytes, Action<byte[], int> onChunk, string eofMessage)
     {
         byte[] buffer = new byte[BufferSize];
@@ -460,6 +517,9 @@ class Program
         }
     }
 
+    /// <summary>
+    /// Deletes a file if present; used inside cleanup finally blocks.
+    /// </summary>
     static void DeleteFileIfExists(string path)
     {
         if (File.Exists(path))
@@ -468,6 +528,9 @@ class Program
         }
     }
 
+    /// <summary>
+    /// Recursively deletes a directory after clearing ReadOnly attributes (e.g., .git objects on Windows).
+    /// </summary>
     static void DeleteDirectoryForce(string path)
     {
         if (!Directory.Exists(path))
@@ -475,6 +538,7 @@ class Program
             return;
         }
 
+        // Skip reparse points/symlinks so we don't traverse outside the target folder.
         var options = new EnumerationOptions
         {
             RecurseSubdirectories = true,
@@ -498,6 +562,9 @@ class Program
         Directory.Delete(path, recursive: true);
     }
 
+    /// <summary>
+    /// Formats a byte count into a human-readable size string (B, KB, MB, GB, TB).
+    /// </summary>
     static string FormatBytes(long bytes)
     {
         string[] units = { "B", "KB", "MB", "GB", "TB" };
@@ -511,6 +578,9 @@ class Program
         return $"{value:0.##} {units[unitIndex]}";
     }
 
+    /// <summary>
+    /// Reads a password from stdin (when redirected) or masks interactive console keystrokes with '*'.
+    /// </summary>
     static string ReadPassword()
     {
         if (Console.IsInputRedirected)
@@ -543,6 +613,9 @@ class Program
         return sb.ToString();
     }
 
+    /// <summary>
+    /// Returns the assembly informational version (set via &lt;Version&gt; in locker.csproj).
+    /// </summary>
     static string GetVersion()
     {
         var assembly = Assembly.GetExecutingAssembly();
@@ -555,6 +628,9 @@ class Program
         return assembly.GetName().Version?.ToString(3) ?? "0.0.0";
     }
 
+    /// <summary>
+    /// Prints CLI usage instructions and available flags.
+    /// </summary>
     static void ShowHelp()
     {
         Console.WriteLine($"locker {GetVersion()}");

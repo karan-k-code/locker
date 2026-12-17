@@ -4,6 +4,10 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 
+/// <summary>
+/// Standalone Windows installer/uninstaller for locker.
+/// Extracts the embedded locker.exe payload to %LOCALAPPDATA%\Programs\locker and manages the User PATH entry.
+/// </summary>
 class Program
 {
     private const string ResourceName = "locker.exe";
@@ -25,6 +29,9 @@ class Program
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern uint GetConsoleProcessList(uint[] processList, uint processCount);
 
+    /// <summary>
+    /// Parses installer CLI flags (--uninstall, --version, --help) and executes install or uninstall.
+    /// </summary>
     static int Main(string[] args)
     {
         bool uninstall = false;
@@ -80,6 +87,10 @@ class Program
         return exitCode;
     }
 
+    /// <summary>
+    /// Extracts the embedded locker.exe resource atomically into <paramref name="targetExe"/>
+    /// and registers <paramref name="installDir"/> in the User PATH environment variable.
+    /// </summary>
     static void Install(string installDir, string targetExe)
     {
         Console.WriteLine($"Installing locker {GetVersion()}...");
@@ -125,6 +136,9 @@ class Program
         Console.WriteLine("  locker unlock <file.locked> [--keep]");
     }
 
+    /// <summary>
+    /// Removes locker.exe, cleans up an empty install directory, and strips the entry from User PATH.
+    /// </summary>
     static void Uninstall(string installDir, string targetExe)
     {
         Console.WriteLine("Uninstalling locker...");
@@ -149,6 +163,9 @@ class Program
         Console.WriteLine("Uninstall complete.");
     }
 
+    /// <summary>
+    /// Adds <paramref name="dir"/> to the User PATH variable if not already present (case-insensitive).
+    /// </summary>
     static bool EnsureUserPathContains(string dir)
     {
         string normalizedTarget = NormalizeDir(dir);
@@ -177,6 +194,9 @@ class Program
         return true;
     }
 
+    /// <summary>
+    /// Removes <paramref name="dir"/> from the User PATH variable if present.
+    /// </summary>
     static bool RemoveFromUserPath(string dir)
     {
         string normalizedTarget = NormalizeDir(dir);
@@ -208,11 +228,18 @@ class Program
     static string NormalizeDir(string path) =>
         path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
+    /// <summary>
+    /// Notifies Explorer and new processes that environment variables changed.
+    /// </summary>
     static void BroadcastEnvironmentChange()
     {
         SendMessageTimeout(HwndBroadcast, WmSettingChange, IntPtr.Zero, "Environment", SmtoAbortIfHung, 1000, out _);
     }
 
+    /// <summary>
+    /// Keeps the console window open when launched by double-clicking in Explorer (console process count == 1),
+    /// while exiting immediately when run from an existing terminal or automated script.
+    /// </summary>
     static void PauseIfDoubleClicked()
     {
         if (Console.IsInputRedirected || Console.IsOutputRedirected)
@@ -229,6 +256,9 @@ class Program
         }
     }
 
+    /// <summary>
+    /// Returns the installer informational version (set via &lt;Version&gt; in Setup.csproj).
+    /// </summary>
     static string GetVersion()
     {
         var assembly = Assembly.GetExecutingAssembly();
@@ -241,6 +271,9 @@ class Program
         return assembly.GetName().Version?.ToString(3) ?? "0.0.0";
     }
 
+    /// <summary>
+    /// Prints installer usage options.
+    /// </summary>
     static void ShowHelp()
     {
         Console.WriteLine($"locker setup {GetVersion()}");
