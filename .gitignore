@@ -1,0 +1,13 @@
+bin/
+obj/
+Setup/bin/
+Setup/obj/
+Setup/Payload/
+dist/
+dist-linux/
+test/
+.vs/
+*.user
+*.exe
+*.locked
+*.tmp.zip
