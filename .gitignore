@@ -5,6 +5,7 @@ Setup/obj/
 Setup/Payload/
 dist/
 dist-linux/
+dist-mac-*/
 test/
 .vs/
 *.user

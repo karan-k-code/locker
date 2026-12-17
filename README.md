@@ -23,6 +23,17 @@ To uninstall later:
 .\setup.exe --uninstall
 ```
 
+### macOS & Linux Install (Portable Binaries)
+
+Download `locker-macos-arm64` (Apple Silicon M1–M4), `locker-macos-x64` (Intel Mac), or `locker-linux-x64` from [GitHub Releases](https://github.com/karan-k-code/locker/releases):
+
+```bash
+chmod +x locker-macos-arm64
+sudo mv locker-macos-arm64 /usr/local/bin/locker
+```
+
+*(On macOS, if Gatekeeper blocks the unsigned binary on first run, clear the quarantine attribute: `xattr -d com.apple.quarantine /usr/local/bin/locker`.)*
+
 ## Requirements (From Source)
 
 - [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
