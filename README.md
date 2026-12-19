@@ -60,7 +60,7 @@ After running `setup.exe`, open a new terminal and use `locker` from anywhere (o
 ### Syntax
 
 ```text
-locker lock <folder-path> [--keep]
+locker lock <folder-path> [--keep] [--compress <mode>]
 locker unlock <file.locked> [--keep]
 ```
 
@@ -69,6 +69,7 @@ locker unlock <file.locked> [--keep]
 | Option | Description |
 | --- | --- |
 | `-k`, `--keep` | Keep the original folder (when locking) or the `.locked` file (when unlocking) instead of deleting it |
+| `-c`, `--compress <mode>` | Compression mode for `lock`: `auto` (default — skips deflate on already-compressed media/archives), `fast`, `optimal`, or `none` |
 | `-v`, `--version` | Show the installed `locker` version |
 | `-h`, `--help`, `/?` | Show usage help |
 
@@ -127,7 +128,7 @@ locker unlock .\my-secret-folder.locked --keep
 
 ## How It Works & Security
 
-- **Compression:** Archives the folder into a temporary ZIP (`Optimal` compression) before encryption.
+- **Single-Pass Streaming & Smart Compression:** Streams files directly through ZIP → AES-256-CBC → HMAC-SHA256 with 1 MB sequential buffers without writing an unencrypted temporary `.zip` to disk when locking. In default `auto` mode, already-compressed media/archive files (`.mp4`, `.mkv`, `.webm`, `.jpg`, `.zip`, `.pdf`, etc.) are stored without wasting CPU, while compressible files use `Fastest` compression.
 - **Authenticated Encryption (v2):** Uses **AES-256-CBC** (PKCS7 padding) paired with **HMAC-SHA256** (Encrypt-then-MAC) over the file header and ciphertext.
 - **Key Derivation:** Derives separate 256-bit encryption and MAC keys from your password using **PBKDF2-SHA256** with **600,000 iterations** and a random 16-byte salt + 16-byte IV per file.
 - **Tamper / Wrong Password Detection:** Verifies the HMAC tag in constant time before decrypting any data.

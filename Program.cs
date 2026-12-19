@@ -19,19 +19,38 @@ class Program
 
     private const int SaltSize = 16;
     private const int IvSize = 16;
-    private const int KeySize = 32;     // AES-256
-    private const int HmacSize = 32;    // HMAC-SHA256
-    private const int BufferSize = 64 * 1024;
+    private const int KeySize = 32;             // AES-256
+    private const int HmacSize = 32;            // HMAC-SHA256
+    private const int BufferSize = 1024 * 1024; // 1 MB sequential I/O buffer for high throughput on large folders
 
     private const int IterationsV1 = 100_000;
     private const int IterationsV2 = 600_000; // OWASP-recommended PBKDF2-HMAC-SHA256 iteration count
+
+    // Extensions that are already compressed; skipping deflate on these avoids wasting CPU on large media/archives.
+    private static readonly HashSet<string> IncompressibleExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".mp4", ".mkv", ".webm", ".avi", ".mov", ".wmv", ".flv", ".m4v",
+        ".mp3", ".aac", ".ogg", ".opus", ".flac", ".m4a",
+        ".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".avif",
+        ".zip", ".rar", ".7z", ".gz", ".bz2", ".xz", ".zst", ".tar",
+        ".iso", ".dmg", ".apk", ".jar", ".whl",
+        ".pdf", ".docx", ".xlsx", ".pptx"
+    };
+
+    enum CompressMode
+    {
+        Auto,
+        Fast,
+        Optimal,
+        None
+    }
 
     /// <summary>
     /// Parses CLI arguments, dispatches lock/unlock commands, and returns a standard process exit code.
     /// </summary>
     static int Main(string[] args)
     {
-        if (!TryParseArgs(args, out string command, out string targetPath, out bool keepOriginal, out bool showHelp, out bool showVersion))
+        if (!TryParseArgs(args, out string command, out string targetPath, out bool keepOriginal, out CompressMode compressMode, out bool showHelp, out bool showVersion))
         {
             ShowHelp();
             return 1;
@@ -53,7 +72,7 @@ class Program
         {
             return command switch
             {
-                "lock" => HandleLock(targetPath, keepOriginal) ? 0 : 1,
+                "lock" => HandleLock(targetPath, keepOriginal, compressMode) ? 0 : 1,
                 "unlock" => HandleUnlock(targetPath, keepOriginal) ? 0 : 1,
                 _ => InvalidCommand()
             };
@@ -79,17 +98,27 @@ class Program
     /// <summary>
     /// Parses CLI flags and expects two positional arguments: &lt;lock|unlock&gt; and &lt;path&gt;.
     /// </summary>
-    static bool TryParseArgs(string[] args, out string command, out string targetPath, out bool keepOriginal, out bool showHelp, out bool showVersion)
+    static bool TryParseArgs(
+        string[] args,
+        out string command,
+        out string targetPath,
+        out bool keepOriginal,
+        out CompressMode compressMode,
+        out bool showHelp,
+        out bool showVersion)
     {
         command = string.Empty;
         targetPath = string.Empty;
         keepOriginal = false;
+        compressMode = CompressMode.Auto;
         showHelp = false;
         showVersion = false;
 
         var positional = new List<string>();
-        foreach (string arg in args)
+        for (int i = 0; i < args.Length; i++)
         {
+            string arg = args[i];
+
             if (arg is "-v" or "--version")
             {
                 showVersion = true;
@@ -105,6 +134,27 @@ class Program
             if (arg is "-k" or "--keep")
             {
                 keepOriginal = true;
+                continue;
+            }
+
+            if (arg is "-c" or "--compress")
+            {
+                if (i + 1 >= args.Length || !TryParseCompressMode(args[++i], out compressMode))
+                {
+                    Console.Error.WriteLine("Error: --compress value must be one of: auto, fast, optimal, none.");
+                    return false;
+                }
+                continue;
+            }
+
+            if (arg.StartsWith("--compress=", StringComparison.OrdinalIgnoreCase))
+            {
+                string val = arg["--compress=".Length..];
+                if (!TryParseCompressMode(val, out compressMode))
+                {
+                    Console.Error.WriteLine("Error: --compress value must be one of: auto, fast, optimal, none.");
+                    return false;
+                }
                 continue;
             }
 
@@ -127,10 +177,34 @@ class Program
         return command is "lock" or "unlock";
     }
 
+    static bool TryParseCompressMode(string value, out CompressMode mode)
+    {
+        switch (value.ToLowerInvariant())
+        {
+            case "auto":
+                mode = CompressMode.Auto;
+                return true;
+            case "fast":
+            case "fastest":
+                mode = CompressMode.Fast;
+                return true;
+            case "optimal":
+                mode = CompressMode.Optimal;
+                return true;
+            case "none":
+            case "store":
+                mode = CompressMode.None;
+                return true;
+            default:
+                mode = CompressMode.Auto;
+                return false;
+        }
+    }
+
     /// <summary>
     /// Validates the target folder path, prompts for password confirmation, and locks the folder.
     /// </summary>
-    static bool HandleLock(string rawPath, bool keepOriginal)
+    static bool HandleLock(string rawPath, bool keepOriginal, CompressMode compressMode)
     {
         string fullPath = Path.GetFullPath(rawPath);
         string folderPath = fullPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
@@ -167,7 +241,7 @@ class Program
             return false;
         }
 
-        LockFolder(folderPath, lockedFile, password, keepOriginal);
+        LockFolder(folderPath, lockedFile, password, keepOriginal, compressMode);
         return true;
     }
 
@@ -206,30 +280,26 @@ class Program
     }
 
     /// <summary>
-    /// Compresses <paramref name="folderPath"/> into a temporary ZIP, encrypts it to <paramref name="lockedFile"/>,
-    /// and optionally deletes the source folder only after the locked archive is safely finalized.
+    /// Streams <paramref name="folderPath"/> directly through ZIP -> AES-256-CBC -> HMAC-SHA256 in a single pass
+    /// without writing an unencrypted temporary ZIP to disk, then deletes the source folder unless <paramref name="keepOriginal"/> is set.
     /// </summary>
-    static void LockFolder(string folderPath, string lockedFile, string password, bool keepOriginal)
+    static void LockFolder(string folderPath, string lockedFile, string password, bool keepOriginal, CompressMode compressMode)
     {
         string parentDir = Path.GetDirectoryName(folderPath)!;
         string folderName = Path.GetFileName(folderPath);
-        // Use GUID-scoped hidden temp files so concurrent runs or interrupted operations never collide with user files.
         string token = Guid.NewGuid().ToString("N");
-        string tempZip = Path.Combine(parentDir, $".{folderName}.{token}.tmp.zip");
         string tempLocked = Path.Combine(parentDir, $".{folderName}.{token}.tmp.locked");
 
         var sw = Stopwatch.StartNew();
         try
         {
-            Console.WriteLine("Folder ko compress aur encrypt kiya ja raha hai...");
-            ZipFile.CreateFromDirectory(folderPath, tempZip, CompressionLevel.Optimal, includeBaseDirectory: false);
-            EncryptFile(tempZip, tempLocked, password);
+            Console.WriteLine("Folder ko stream-compress aur encrypt kiya ja raha hai...");
+            StreamEncryptFolder(folderPath, tempLocked, password, compressMode);
             // Move atomically only after encryption and HMAC writing succeed.
             File.Move(tempLocked, lockedFile);
         }
         finally
         {
-            DeleteFileIfExists(tempZip);
             DeleteFileIfExists(tempLocked);
         }
 
@@ -297,11 +367,15 @@ class Program
     }
 
     /// <summary>
-    /// Encrypts <paramref name="inputFile"/> using v2 Encrypt-then-MAC format:
-    /// [MagicV2 (6B)] [Salt (16B)] [IV (16B)] [AES-256-CBC Ciphertext] [HMAC-SHA256 Tag (32B)].
+    /// Encrypts a folder in a single streaming pass using v2 Encrypt-then-MAC format:
+    /// [MagicV2 (6B)] [Salt (16B)] [IV (16B)] [AES-256-CBC(ZIP)] [HMAC-SHA256 Tag (32B)].
     /// </summary>
-    static void EncryptFile(string inputFile, string outputFile, string password)
+    static void StreamEncryptFolder(string folderPath, string outputFile, string password, CompressMode compressMode)
     {
+        var files = new List<string>();
+        var emptyDirs = new List<string>();
+        long totalBytes = CollectFolderEntries(folderPath, folderPath, files, emptyDirs);
+
         byte[] salt = RandomNumberGenerator.GetBytes(SaltSize);
         byte[] iv = RandomNumberGenerator.GetBytes(IvSize);
         // Derive 64 bytes: first 32 bytes for AES-256 encryption, next 32 bytes for HMAC-SHA256 authentication.
@@ -315,22 +389,77 @@ class Program
             try
             {
                 using var aes = CreateAes(aesKey, iv);
-                using var outputStream = new FileStream(outputFile, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+                using var hmac = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, macKey);
+                using var outputStream = new FileStream(outputFile, new FileStreamOptions
+                {
+                    Mode = FileMode.CreateNew,
+                    Access = FileAccess.Write,
+                    Share = FileShare.None,
+                    BufferSize = BufferSize,
+                    Options = FileOptions.SequentialScan
+                });
 
                 outputStream.Write(MagicV2);
                 outputStream.Write(salt);
                 outputStream.Write(iv);
+                hmac.AppendData(MagicV2);
+                hmac.AppendData(salt);
+                hmac.AppendData(iv);
 
-                using (var cryptoStream = new CryptoStream(outputStream, aes.CreateEncryptor(), CryptoStreamMode.Write, leaveOpen: true))
-                using (var inputStream = new FileStream(inputFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+                // Stream ciphertext directly to outputStream while feeding those exact bytes into HMAC in memory.
+                using (var hmacStream = new HmacWriteStream(outputStream, hmac))
+                using (var cryptoStream = new CryptoStream(hmacStream, aes.CreateEncryptor(), CryptoStreamMode.Write, leaveOpen: true))
                 {
-                    inputStream.CopyTo(cryptoStream, BufferSize);
+                    using (var archive = new ZipArchive(cryptoStream, ZipArchiveMode.Create, leaveOpen: true))
+                    {
+                        foreach (string emptyDir in emptyDirs)
+                        {
+                            string dirEntryName = Path.GetRelativePath(folderPath, emptyDir).Replace('\\', '/').TrimEnd('/') + "/";
+                            archive.CreateEntry(dirEntryName);
+                        }
+
+                        var progress = new ProgressReporter("Locking", totalBytes);
+                        byte[] buffer = new byte[BufferSize];
+                        long processedBytes = 0;
+
+                        foreach (string filePath in files)
+                        {
+                            string entryName = Path.GetRelativePath(folderPath, filePath).Replace('\\', '/');
+                            CompressionLevel level = GetCompressionLevel(filePath, compressMode);
+                            ZipArchiveEntry entry = archive.CreateEntry(entryName, level);
+
+                            DateTime lastWrite = File.GetLastWriteTime(filePath);
+                            if (lastWrite.Year >= 1980 && lastWrite.Year <= 2107)
+                            {
+                                entry.LastWriteTime = lastWrite;
+                            }
+
+                            using Stream entryStream = entry.Open();
+                            using var inputStream = new FileStream(filePath, new FileStreamOptions
+                            {
+                                Mode = FileMode.Open,
+                                Access = FileAccess.Read,
+                                Share = FileShare.Read,
+                                BufferSize = BufferSize,
+                                Options = FileOptions.SequentialScan
+                            });
+
+                            int read;
+                            while ((read = inputStream.Read(buffer, 0, buffer.Length)) > 0)
+                            {
+                                entryStream.Write(buffer, 0, read);
+                                processedBytes += read;
+                                progress.Report(processedBytes);
+                            }
+                        }
+
+                        progress.Finish();
+                    }
+
                     cryptoStream.FlushFinalBlock();
                 }
 
-                // Authenticate entire header + ciphertext (Encrypt-then-MAC)
-                outputStream.Position = 0;
-                byte[] tag = ComputeHmac(outputStream, outputStream.Length, macKey);
+                byte[] tag = hmac.GetHashAndReset();
                 outputStream.Write(tag);
             }
             finally
@@ -346,11 +475,68 @@ class Program
     }
 
     /// <summary>
+    /// Recursively collects files and empty directories while skipping reparse points/symlinks.
+    /// </summary>
+    static long CollectFolderEntries(string rootPath, string currentDir, List<string> files, List<string> emptyDirs)
+    {
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = false,
+            AttributesToSkip = FileAttributes.ReparsePoint
+        };
+
+        var dirInfo = new DirectoryInfo(currentDir);
+        long totalBytes = 0;
+        bool hasChild = false;
+
+        foreach (FileSystemInfo item in dirInfo.EnumerateFileSystemInfos("*", options))
+        {
+            hasChild = true;
+            if (item is DirectoryInfo subDir)
+            {
+                totalBytes += CollectFolderEntries(rootPath, subDir.FullName, files, emptyDirs);
+            }
+            else if (item is FileInfo file)
+            {
+                files.Add(file.FullName);
+                totalBytes += file.Length;
+            }
+        }
+
+        if (!hasChild && !string.Equals(currentDir, rootPath, StringComparison.OrdinalIgnoreCase))
+        {
+            emptyDirs.Add(currentDir);
+        }
+
+        return totalBytes;
+    }
+
+    /// <summary>
+    /// Chooses per-file compression level based on <paramref name="mode"/> and file extension.
+    /// </summary>
+    static CompressionLevel GetCompressionLevel(string filePath, CompressMode mode) => mode switch
+    {
+        CompressMode.None => CompressionLevel.NoCompression,
+        CompressMode.Fast => CompressionLevel.Fastest,
+        CompressMode.Optimal => CompressionLevel.Optimal,
+        _ => IncompressibleExtensions.Contains(Path.GetExtension(filePath))
+            ? CompressionLevel.NoCompression
+            : CompressionLevel.Fastest
+    };
+
+    /// <summary>
     /// Detects the file format by checking the v2 magic header and dispatches to v2 or legacy v1 decryption.
     /// </summary>
     static void DecryptFile(string inputFile, string outputFile, string password)
     {
-        using var inputStream = new FileStream(inputFile, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using var inputStream = new FileStream(inputFile, new FileStreamOptions
+        {
+            Mode = FileMode.Open,
+            Access = FileAccess.Read,
+            Share = FileShare.Read,
+            BufferSize = BufferSize,
+            Options = FileOptions.SequentialScan
+        });
 
         if (inputStream.Length >= MagicV2.Length + SaltSize + IvSize + 16 + HmacSize)
         {
@@ -396,7 +582,10 @@ class Program
             {
                 // Verify HMAC before decrypting any bytes
                 inputStream.Position = 0;
-                byte[] computedTag = ComputeHmac(inputStream, headerSize + ciphertextLength, macKey);
+                var verifyProgress = new ProgressReporter("Verifying", headerSize + ciphertextLength);
+                byte[] computedTag = ComputeHmac(inputStream, headerSize + ciphertextLength, macKey, verifyProgress);
+                verifyProgress.Finish();
+
                 byte[] expectedTag = new byte[HmacSize];
                 inputStream.ReadExactly(expectedTag);
 
@@ -407,11 +596,21 @@ class Program
 
                 inputStream.Position = headerSize;
                 using var aes = CreateAes(aesKey, iv);
-                using var outputStream = new FileStream(outputFile, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                using var outputStream = new FileStream(outputFile, new FileStreamOptions
+                {
+                    Mode = FileMode.CreateNew,
+                    Access = FileAccess.Write,
+                    Share = FileShare.None,
+                    BufferSize = BufferSize,
+                    Options = FileOptions.SequentialScan
+                });
                 // Write-mode CryptoStream + CopyExactBytes ensures the trailing 32-byte HMAC is never fed into AES as ciphertext.
                 using var cryptoStream = new CryptoStream(outputStream, aes.CreateDecryptor(), CryptoStreamMode.Write, leaveOpen: true);
 
-                CopyExactBytes(inputStream, cryptoStream, ciphertextLength);
+                var decryptProgress = new ProgressReporter("Decrypting", ciphertextLength);
+                CopyExactBytes(inputStream, cryptoStream, ciphertextLength, decryptProgress);
+                decryptProgress.Finish();
+
                 cryptoStream.FlushFinalBlock();
             }
             finally
@@ -446,7 +645,14 @@ class Program
         {
             using var aes = CreateAes(key, iv);
             using var cryptoStream = new CryptoStream(inputStream, aes.CreateDecryptor(), CryptoStreamMode.Read);
-            using var outputStream = new FileStream(outputFile, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            using var outputStream = new FileStream(outputFile, new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                Share = FileShare.None,
+                BufferSize = BufferSize,
+                Options = FileOptions.SequentialScan
+            });
             cryptoStream.CopyTo(outputStream, BufferSize);
         }
         finally
@@ -472,36 +678,39 @@ class Program
     /// <summary>
     /// Streams <paramref name="bytesToHash"/> from <paramref name="stream"/> into an incremental HMAC-SHA256 tag.
     /// </summary>
-    static byte[] ComputeHmac(Stream stream, long bytesToHash, byte[] macKey)
+    static byte[] ComputeHmac(Stream stream, long bytesToHash, byte[] macKey, ProgressReporter? progress = null)
     {
         using var hmac = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, macKey);
         ReadExactChunked(
             stream,
             bytesToHash,
             (buffer, count) => hmac.AppendData(buffer, 0, count),
-            "Unexpected end of stream while verifying integrity.");
+            "Unexpected end of stream while verifying integrity.",
+            progress);
         return hmac.GetHashAndReset();
     }
 
     /// <summary>
     /// Copies an exact byte count from <paramref name="source"/> to <paramref name="destination"/> without reading past the boundary.
     /// </summary>
-    static void CopyExactBytes(Stream source, Stream destination, long bytesToCopy)
+    static void CopyExactBytes(Stream source, Stream destination, long bytesToCopy, ProgressReporter? progress = null)
     {
         ReadExactChunked(
             source,
             bytesToCopy,
             (buffer, count) => destination.Write(buffer, 0, count),
-            "Unexpected end of stream while decrypting.");
+            "Unexpected end of stream while decrypting.",
+            progress);
     }
 
     /// <summary>
     /// Shared constant-memory chunk reader that throws if EOF is reached before <paramref name="totalBytes"/> are read.
     /// </summary>
-    static void ReadExactChunked(Stream stream, long totalBytes, Action<byte[], int> onChunk, string eofMessage)
+    static void ReadExactChunked(Stream stream, long totalBytes, Action<byte[], int> onChunk, string eofMessage, ProgressReporter? progress = null)
     {
         byte[] buffer = new byte[BufferSize];
         long remaining = totalBytes;
+        long processed = 0;
 
         while (remaining > 0)
         {
@@ -514,6 +723,8 @@ class Program
 
             onChunk(buffer, read);
             remaining -= read;
+            processed += read;
+            progress?.Report(processed);
         }
     }
 
@@ -636,12 +847,105 @@ class Program
         Console.WriteLine($"locker {GetVersion()}");
         Console.WriteLine();
         Console.WriteLine("Usage:");
-        Console.WriteLine("  locker lock <folder-path> [--keep]");
+        Console.WriteLine("  locker lock <folder-path> [--keep] [--compress <mode>]");
         Console.WriteLine("  locker unlock <file.locked> [--keep]");
         Console.WriteLine();
         Console.WriteLine("Options:");
-        Console.WriteLine("  -k, --keep     Original folder ya .locked file ko delete na karein");
-        Console.WriteLine("  -v, --version  Version dikhayein");
-        Console.WriteLine("  -h, --help     Usage help dikhayein");
+        Console.WriteLine("  -k, --keep               Original folder ya .locked file ko delete na karein");
+        Console.WriteLine("  -c, --compress <mode>    auto (default), fast, optimal, none");
+        Console.WriteLine("  -v, --version            Version dikhayein");
+        Console.WriteLine("  -h, --help               Usage help dikhayein");
+    }
+
+    /// <summary>
+    /// Write-through stream wrapper that mirrors every written ciphertext byte into an IncrementalHash HMAC.
+    /// </summary>
+    sealed class HmacWriteStream : Stream
+    {
+        private readonly Stream _inner;
+        private readonly IncrementalHash _hmac;
+
+        public HmacWriteStream(Stream inner, IncrementalHash hmac)
+        {
+            _inner = inner;
+            _hmac = hmac;
+        }
+
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() => _inner.Flush();
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            _inner.Write(buffer, offset, count);
+            _hmac.AppendData(buffer, offset, count);
+        }
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            _inner.Write(buffer);
+            _hmac.AppendData(buffer);
+        }
+
+        public override void WriteByte(byte value)
+        {
+            _inner.WriteByte(value);
+            Span<byte> one = stackalloc byte[1];
+            one[0] = value;
+            _hmac.AppendData(one);
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+    }
+
+    /// <summary>
+    /// Throttled single-line console progress indicator for interactive terminals.
+    /// </summary>
+    sealed class ProgressReporter
+    {
+        private readonly string _label;
+        private readonly long _totalBytes;
+        private readonly bool _enabled;
+        private readonly Stopwatch _timer = Stopwatch.StartNew();
+        private long _lastReportMs = -250;
+        private int _lastLineLength;
+
+        public ProgressReporter(string label, long totalBytes)
+        {
+            _label = label;
+            _totalBytes = totalBytes;
+            _enabled = !Console.IsOutputRedirected && totalBytes > 0;
+        }
+
+        public void Report(long processedBytes)
+        {
+            if (!_enabled) return;
+            long now = _timer.ElapsedMilliseconds;
+            if (now - _lastReportMs < 250 && processedBytes < _totalBytes) return;
+
+            _lastReportMs = now;
+            double pct = Math.Min(100.0, processedBytes * 100.0 / _totalBytes);
+            string text = $"  {_label}: {pct:0.0}% ({FormatBytes(processedBytes)} / {FormatBytes(_totalBytes)})";
+            int pad = Math.Max(0, _lastLineLength - text.Length);
+            Console.Write($"\r{text}{new string(' ', pad)}");
+            _lastLineLength = text.Length;
+        }
+
+        public void Finish()
+        {
+            if (!_enabled || _lastLineLength == 0) return;
+            Console.Write($"\r{new string(' ', _lastLineLength)}\r");
+            _lastLineLength = 0;
+        }
     }
 }
