@@ -140,3 +140,8 @@ locker unlock .\my-secret-folder.locked --keep
   - Clears `ReadOnly` attributes when cleaning up locked folders (such as `.git` directories).
 
 > **Important:** There is no password recovery mechanism. If you forget the password, the `.locked` file cannot be decrypted.
+
+## License
+
+Licensed under the [MIT License](LICENSE).
+Winget manifest files for `konshu.Locker` are available in [`winget/manifests/k/konshu/Locker/2.1.0/`](winget/manifests/k/konshu/Locker/2.1.0/).
