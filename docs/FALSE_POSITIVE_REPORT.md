@@ -64,6 +64,12 @@ The WinGet validation guide recommends also submitting potential false positives
 
 Submit the same `locker.dll` / installer hash with the same description and the source/release links above.
 
+### v2.1.2 (NativeAOT Windows build)
+
+The Windows build now publishes as a **NativeAOT native executable** (`locker.exe` only) instead of an unsigned managed `locker.dll`, removing the MSIL pattern that matched the HiddenTear heuristic. The v2.1.2 zip has SHA-256 `d3495127990afc5fe5d5a316a4e6c370e6681bd01bf3ceab731e1b4147656621` and contains only `locker.exe` (no `locker.dll`).
+
+WinGet PR for v2.1.2: pending creation.
+
 ## After the vendor clears the detection
 
 1. Configure code signing secrets/variable as described in the README (`WINDOWS_CERT_PFX_BASE64`, `WINDOWS_CERT_PFX_PASSWORD`, `REQUIRE_WINDOWS_SIGNING=true`).

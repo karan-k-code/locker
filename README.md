@@ -46,10 +46,10 @@ From the project directory (`C:\projects\locker`):
 dotnet build
 ```
 
-For a standalone production `locker.exe` + `setup.exe`:
+For a standalone production `locker.exe` + `setup.exe` (Windows builds use NativeAOT, producing a single native `locker.exe` with no managed `locker.dll`):
 
 ```powershell
-dotnet publish locker.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=true -p:EnableCompressionInSingleFile=true -o Setup\Payload
+dotnet publish locker.csproj -c Release -r win-x64 --self-contained true -p:PublishAot=true -p:DebugType=none -p:DebugSymbols=false -o Setup\Payload
 dotnet publish Setup\Setup.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false -o dist
 ```
 
@@ -181,4 +181,4 @@ To resolve WinGet validation blocking detections:
 ## License
 
 Licensed under the [MIT License](LICENSE).
-Winget manifest files for `konshu.Locker` are available in [`winget/manifests/k/konshu/Locker/2.1.1/`](winget/manifests/k/konshu/Locker/2.1.1/).
+Winget manifest files for `konshu.Locker` are available in [`winget/manifests/k/konshu/Locker/2.1.2/`](winget/manifests/k/konshu/Locker/2.1.2/).
