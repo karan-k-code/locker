@@ -24,10 +24,12 @@ jobs:
       - name: Build & Verify
         run: dotnet build locker.csproj -c Release
 
-      - name: Publish Windows locker.exe
+      - name: Publish Windows locker.exe and unpacked zip
         run: |
           dotnet publish locker.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false -o Setup/Payload
           Copy-Item Setup/Payload/locker.exe locker-win-x64.exe
+          dotnet publish locker.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:PublishTrimmed=false -p:DebugType=none -p:DebugSymbols=false -o dist-win-unpacked
+          Compress-Archive -Path dist-win-unpacked/* -DestinationPath locker-win-x64.zip -CompressionLevel Optimal -Force
 
       - name: Publish Windows setup.exe
         run: |
@@ -55,6 +57,7 @@ jobs:
           path: |
             dist/setup.exe
             locker-win-x64.exe
+            locker-win-x64.zip
             locker-linux-x64
             locker-macos-arm64
             locker-macos-x64
@@ -66,6 +69,7 @@ jobs:
           files: |
             dist/setup.exe
             locker-win-x64.exe
+            locker-win-x64.zip
             locker-linux-x64
             locker-macos-arm64
             locker-macos-x64

@@ -3,12 +3,14 @@
 
 PackageIdentifier: konshu.Locker
 PackageVersion: 2.1.0
-InstallerType: portable
-Commands:
-- locker
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+- RelativeFilePath: locker.exe
+  PortableCommandAlias: locker
 Installers:
 - Architecture: x64
-  InstallerUrl: https://github.com/karan-k-code/locker/releases/download/v2.1.0/locker-win-x64.exe
-  InstallerSha256: BE37FC5E1DCF2CF3431F675427919897DEB5F21194880154EB81EC20CBDBA090
+  InstallerUrl: https://github.com/karan-k-code/locker/releases/download/v2.1.0/locker-win-x64.zip
+  InstallerSha256: C13A80CF16495A02710B12FD30A7895C37A6C8CE5FFF6F44BB5DA5BE5104F3D9
 ManifestType: installer
 ManifestVersion: 1.6.0
