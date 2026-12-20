@@ -144,4 +144,4 @@ locker unlock .\my-secret-folder.locked --keep
 ## License
 
 Licensed under the [MIT License](LICENSE).
-Winget manifest files for `konshu.Locker` are available in [`winget/manifests/k/konshu/Locker/2.1.0/`](winget/manifests/k/konshu/Locker/2.1.0/).
+Winget manifest files for `konshu.Locker` are available in [`winget/manifests/k/konshu/Locker/2.1.1/`](winget/manifests/k/konshu/Locker/2.1.1/).

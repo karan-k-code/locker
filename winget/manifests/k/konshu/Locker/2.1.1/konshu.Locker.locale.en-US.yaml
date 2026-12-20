@@ -2,7 +2,7 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
 
 PackageIdentifier: konshu.Locker
-PackageVersion: 2.1.0
+PackageVersion: 2.1.1
 PackageLocale: en-US
 Publisher: konshu
 PublisherUrl: https://github.com/karan-k-code
@@ -22,6 +22,6 @@ Tags:
 - hmac-sha256
 - folder-locker
 - security
-ReleaseNotesUrl: https://github.com/karan-k-code/locker/releases/tag/v2.1.0
+ReleaseNotesUrl: https://github.com/karan-k-code/locker/releases/tag/v2.1.1
 ManifestType: defaultLocale
 ManifestVersion: 1.6.0
