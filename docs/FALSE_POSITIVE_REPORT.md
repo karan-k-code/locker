@@ -72,7 +72,7 @@ WinGet PR for v2.1.2 (PR #511999) was closed because the installer scan job rema
 
 ### v2.1.3 (fresh NativeAOT rebuild)
 
-Rebuilt the NativeAOT Windows executable to get a fresh artifact hash and validation run. The v2.1.3 zip has SHA-256 `14824fadb2548442ab098c27e516fc1d0ead6dd12941fc4e2de228778d8837e1` and contains only `locker.exe` (no `locker.dll`). WinGet PR for v2.1.3: pending creation.
+Rebuilt the NativeAOT Windows executable to get a fresh artifact hash and validation run. The v2.1.3 zip has SHA-256 `14824fadb2548442ab098c27e516fc1d0ead6dd12941fc4e2de228778d8837e1` and contains only `locker.exe` (no `locker.dll`). WinGet PR for v2.1.3: https://github.com/microsoft/winget-pkgs/pull/512205.
 
 ## After the vendor clears the detection
 
