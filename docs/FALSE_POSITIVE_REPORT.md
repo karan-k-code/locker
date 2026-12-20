@@ -68,7 +68,7 @@ Submit the same `locker.dll` / installer hash with the same description and the 
 
 The Windows build now publishes as a **NativeAOT native executable** (`locker.exe` only) instead of an unsigned managed `locker.dll`, removing the MSIL pattern that matched the HiddenTear heuristic. The v2.1.2 zip has SHA-256 `d3495127990afc5fe5d5a316a4e6c370e6681bd01bf3ceab731e1b4147656621` and contains only `locker.exe` (no `locker.dll`).
 
-WinGet PR for v2.1.2: pending creation.
+WinGet PR for v2.1.3: created after v2.1.2 validation scan stalled in progress for over 4.5 hours (PR #511999 closed).
 
 ## After the vendor clears the detection
 

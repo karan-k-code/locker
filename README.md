@@ -181,4 +181,4 @@ To resolve WinGet validation blocking detections:
 ## License
 
 Licensed under the [MIT License](LICENSE).
-Winget manifest files for `konshu.Locker` are available in [`winget/manifests/k/konshu/Locker/2.1.2/`](winget/manifests/k/konshu/Locker/2.1.2/).
+Winget manifest files for `konshu.Locker` are available in [`winget/manifests/k/konshu/Locker/2.1.3/`](winget/manifests/k/konshu/Locker/2.1.3/).

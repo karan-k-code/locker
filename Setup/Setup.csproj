@@ -4,7 +4,7 @@
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
     <AssemblyName>setup</AssemblyName>
-    <Version>2.1.2</Version>
+    <Version>2.1.3</Version>
     <AssemblyTitle>Locker Setup</AssemblyTitle>
     <Product>Locker</Product>
     <Company>konshu</Company>
