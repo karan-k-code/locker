@@ -24,36 +24,25 @@ jobs:
       - name: Build & Verify
         run: dotnet build locker.csproj -c Release
 
-      - name: Publish Windows locker.exe (single-file payload)
+      - name: Publish Windows locker.exe (NativeAOT)
         run: >
           dotnet publish locker.csproj -c Release -r win-x64 --self-contained true
-          -p:PublishSingleFile=true -p:PublishTrimmed=true -p:EnableCompressionInSingleFile=true
-          -p:DebugType=none -p:DebugSymbols=false -o Setup/Payload
-
-      - name: Sign Windows single-file locker.exe
-        env:
-          SIGN_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
-          SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CERT_PFX_PASSWORD }}
-          REQUIRE_SIGNING: ${{ vars.REQUIRE_WINDOWS_SIGNING }}
-        run: |
-          ./.github/scripts/sign-windows.ps1 Setup/Payload/locker.exe
-          Copy-Item Setup/Payload/locker.exe locker-win-x64.exe
-
-      - name: Publish Windows unpacked files
-        run: >
-          dotnet publish locker.csproj -c Release -r win-x64 --self-contained true
-          -p:PublishSingleFile=false -p:PublishTrimmed=false -p:DebugType=none -p:DebugSymbols=false
+          -p:PublishAot=true -p:DebugType=none -p:DebugSymbols=false
           -o dist-win-unpacked
 
-      - name: Sign Windows unpacked binaries
+      - name: Sign Windows locker.exe
         env:
           SIGN_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
           SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CERT_PFX_PASSWORD }}
           REQUIRE_SIGNING: ${{ vars.REQUIRE_WINDOWS_SIGNING }}
-        run: ./.github/scripts/sign-windows.ps1 dist-win-unpacked/locker.exe dist-win-unpacked/locker.dll
+        run: ./.github/scripts/sign-windows.ps1 dist-win-unpacked/locker.exe
 
-      - name: Create Windows unpacked zip
-        run: Compress-Archive -Path dist-win-unpacked/* -DestinationPath locker-win-x64.zip -CompressionLevel Optimal -Force
+      - name: Stage Windows payload and create unpacked zip
+        run: |
+          New-Item -ItemType Directory -Force -Path Setup/Payload | Out-Null
+          Copy-Item dist-win-unpacked/locker.exe Setup/Payload/locker.exe -Force
+          Copy-Item dist-win-unpacked/locker.exe locker-win-x64.exe -Force
+          Compress-Archive -Path dist-win-unpacked/* -DestinationPath locker-win-x64.zip -CompressionLevel Optimal -Force
 
       - name: Publish Windows setup.exe
         run: >
