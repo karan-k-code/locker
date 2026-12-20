@@ -5,6 +5,15 @@
     <TargetFramework>net8.0</TargetFramework>
     <AssemblyName>locker</AssemblyName>
     <Version>2.1.1</Version>
+    <AssemblyTitle>Locker</AssemblyTitle>
+    <Product>Locker</Product>
+    <Company>konshu</Company>
+    <Authors>Karan Kumar</Authors>
+    <Description>Cross-platform CLI folder locker using AES-256-CBC + HMAC-SHA256 authenticated encryption.</Description>
+    <Copyright>Copyright (c) 2026 Karan Kumar</Copyright>
+    <PackageProjectUrl>https://github.com/karan-k-code/locker</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/karan-k-code/locker</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>

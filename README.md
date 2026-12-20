@@ -53,6 +53,33 @@ dotnet publish locker.csproj -c Release -r win-x64 --self-contained true -p:Publ
 dotnet publish Setup\Setup.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false -o dist
 ```
 
+## Code Signing (Windows)
+
+The release workflow Authenticode-signs the Windows binaries when a code-signing certificate is configured. It signs:
+
+- `Setup/Payload/locker.exe` (single-file binary and `locker-win-x64.exe`)
+- `dist-win-unpacked/locker.exe` and `dist-win-unpacked/locker.dll` (before zipping)
+- `dist/setup.exe`
+
+Configure these repository secrets (Settings → Secrets and variables → Actions):
+
+| Secret | Description |
+| --- | --- |
+| `WINDOWS_CERT_PFX_BASE64` | Base64-encoded `.pfx` Authenticode code-signing certificate and private key from a publicly trusted CA |
+| `WINDOWS_CERT_PFX_PASSWORD` | Password for the `.pfx` file |
+
+Optionally set the repository variable `REQUIRE_WINDOWS_SIGNING` to `true` so the workflow fails instead of skipping signing when the certificate is missing.
+
+Create the base64 value locally:
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\path\to\cert.pfx")) | Set-Clipboard
+```
+
+`Setup/Payload/locker.exe` is signed **before** `setup.exe` is built so the embedded payload is signed too. The signing logic lives in [`.github/scripts/sign-windows.ps1`](.github/scripts/sign-windows.ps1). If your CA uses a cloud HSM (Azure Trusted Signing, SSL.com eSigner, etc.) instead of a PFX file, replace the `signtool` invocation there with the provider's signing tool.
+
+> **Note:** Code signing does not change the file hashes in an existing release. Cut a new version tag (for example `v2.1.2`), then update the winget manifests with the new installer URL and `InstallerSha256`.
+
 ## Usage
 
 After running `setup.exe`, open a new terminal and use `locker` from anywhere (or run via `dotnet run -- ...`).
@@ -140,6 +167,16 @@ locker unlock .\my-secret-folder.locked --keep
   - Clears `ReadOnly` attributes when cleaning up locked folders (such as `.git` directories).
 
 > **Important:** There is no password recovery mechanism. If you forget the password, the `.locked` file cannot be decrypted.
+
+## Antivirus False Positive (Bitdefender / WinGet)
+
+Bitdefender's `Gen:Heur.Ransom.HiddenTears.1` detection on the unsigned `locker.dll` is a **false positive** triggered by the combination of recursive folder enumeration, AES encryption, `.locked` output files, and deletion of originals. The tool runs only when the user explicitly invokes `locker lock <folder>` with an interactive password confirmation.
+
+To resolve WinGet validation blocking detections:
+
+1. Build and release **signed** Windows binaries using the code-signing setup above.
+2. Submit a false-positive report to Bitdefender Labs (and Microsoft Defender) using the ready-to-send template in [`docs/FALSE_POSITIVE_REPORT.md`](docs/FALSE_POSITIVE_REPORT.md).
+3. After the vendor clears the detection, re-run WinGet validation with the newly signed release's manifest and updated hashes.
 
 ## License
 

@@ -24,16 +24,49 @@ jobs:
       - name: Build & Verify
         run: dotnet build locker.csproj -c Release
 
-      - name: Publish Windows locker.exe and unpacked zip
+      - name: Publish Windows locker.exe (single-file payload)
+        run: >
+          dotnet publish locker.csproj -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true -p:PublishTrimmed=true -p:EnableCompressionInSingleFile=true
+          -p:DebugType=none -p:DebugSymbols=false -o Setup/Payload
+
+      - name: Sign Windows single-file locker.exe
+        env:
+          SIGN_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CERT_PFX_PASSWORD }}
+          REQUIRE_SIGNING: ${{ vars.REQUIRE_WINDOWS_SIGNING }}
         run: |
-          dotnet publish locker.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false -o Setup/Payload
+          ./.github/scripts/sign-windows.ps1 Setup/Payload/locker.exe
           Copy-Item Setup/Payload/locker.exe locker-win-x64.exe
-          dotnet publish locker.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:PublishTrimmed=false -p:DebugType=none -p:DebugSymbols=false -o dist-win-unpacked
-          Compress-Archive -Path dist-win-unpacked/* -DestinationPath locker-win-x64.zip -CompressionLevel Optimal -Force
+
+      - name: Publish Windows unpacked files
+        run: >
+          dotnet publish locker.csproj -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=false -p:PublishTrimmed=false -p:DebugType=none -p:DebugSymbols=false
+          -o dist-win-unpacked
+
+      - name: Sign Windows unpacked binaries
+        env:
+          SIGN_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CERT_PFX_PASSWORD }}
+          REQUIRE_SIGNING: ${{ vars.REQUIRE_WINDOWS_SIGNING }}
+        run: ./.github/scripts/sign-windows.ps1 dist-win-unpacked/locker.exe dist-win-unpacked/locker.dll
+
+      - name: Create Windows unpacked zip
+        run: Compress-Archive -Path dist-win-unpacked/* -DestinationPath locker-win-x64.zip -CompressionLevel Optimal -Force
 
       - name: Publish Windows setup.exe
-        run: |
-          dotnet publish Setup/Setup.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false -o dist
+        run: >
+          dotnet publish Setup/Setup.csproj -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true -p:PublishTrimmed=true -p:EnableCompressionInSingleFile=true
+          -p:DebugType=none -p:DebugSymbols=false -o dist
+
+      - name: Sign Windows setup.exe
+        env:
+          SIGN_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CERT_PFX_PASSWORD }}
+          REQUIRE_SIGNING: ${{ vars.REQUIRE_WINDOWS_SIGNING }}
+        run: ./.github/scripts/sign-windows.ps1 dist/setup.exe
 
       - name: Publish Linux x64 binary
         run: |

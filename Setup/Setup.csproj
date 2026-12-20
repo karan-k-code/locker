@@ -5,6 +5,15 @@
     <TargetFramework>net8.0</TargetFramework>
     <AssemblyName>setup</AssemblyName>
     <Version>2.1.1</Version>
+    <AssemblyTitle>Locker Setup</AssemblyTitle>
+    <Product>Locker</Product>
+    <Company>konshu</Company>
+    <Authors>Karan Kumar</Authors>
+    <Description>Windows installer and uninstaller for the Locker CLI.</Description>
+    <Copyright>Copyright (c) 2026 Karan Kumar</Copyright>
+    <PackageProjectUrl>https://github.com/karan-k-code/locker</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/karan-k-code/locker</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
