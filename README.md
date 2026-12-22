@@ -25,7 +25,13 @@ To uninstall later:
 
 ### Linux Install (`sudo apt install locker` — Debian / Ubuntu)
 
-Add the `locker` APT repository once:
+One-line install:
+
+```bash
+curl -fsSL https://karan-k-code.github.io/locker/install.sh | bash
+```
+
+Or add the `locker` APT repository manually:
 
 ```bash
 echo "deb [trusted=yes] https://karan-k-code.github.io/locker stable main" | sudo tee /etc/apt/sources.list.d/locker.list

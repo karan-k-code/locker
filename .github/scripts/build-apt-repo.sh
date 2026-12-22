@@ -77,8 +77,12 @@ build_deb "linux-arm64" "arm64"
     -o APT::FTPArchive::Release::Architectures="amd64 arm64" \
     -o APT::FTPArchive::Release::Components="main" \
     -o APT::FTPArchive::Release::Description="APT repository for locker CLI" \
-    release dists/stable > dists/stable/Release
+    release dists/stable > "$WORK_DIR/Release"
+  mv "$WORK_DIR/Release" dists/stable/Release
 )
+
+install -m 0644 "$ROOT_DIR/install.sh" "$SITE_DIR/install.sh"
+bash -n "$SITE_DIR/install.sh"
 
 cat > "$SITE_DIR/index.html" <<EOF
 <!doctype html>
@@ -86,7 +90,9 @@ cat > "$SITE_DIR/index.html" <<EOF
 <head><meta charset="utf-8"><title>locker APT Repository</title></head>
 <body>
   <h1>locker APT Repository (v$VERSION)</h1>
-  <p>Run on Ubuntu / Debian:</p>
+  <p>Quick install (Ubuntu / Debian):</p>
+  <pre>curl -fsSL https://karan-k-code.github.io/locker/install.sh | bash</pre>
+  <p>Or manually:</p>
   <pre>echo "deb [trusted=yes] https://karan-k-code.github.io/locker stable main" | sudo tee /etc/apt/sources.list.d/locker.list
 sudo apt update
 sudo apt install -y locker</pre>
