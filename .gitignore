@@ -4,6 +4,7 @@ Setup/bin/
 Setup/obj/
 Setup/Payload/
 dist/
+dist-apt/
 dist-linux/
 dist-mac-*/
 test/

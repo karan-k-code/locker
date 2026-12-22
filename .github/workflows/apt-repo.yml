@@ -1,0 +1,68 @@
+name: Publish Linux APT Repository
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Program.cs"
+      - "locker.csproj"
+      - "LICENSE"
+      - ".github/scripts/build-apt-repo.sh"
+      - ".github/workflows/apt-repo.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-apt:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Install Debian packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dpkg-dev apt-utils
+
+      - name: Build .deb packages and APT repository
+        run: |
+          chmod +x .github/scripts/build-apt-repo.sh
+          ./.github/scripts/build-apt-repo.sh
+
+      - name: Upload .deb artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: locker-deb-packages
+          path: dist-apt/debs/*.deb
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist-apt/site
+
+  deploy-apt-pages:
+    needs: build-apt
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy APT repository to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

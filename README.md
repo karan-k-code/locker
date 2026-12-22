@@ -23,6 +23,25 @@ To uninstall later:
 .\setup.exe --uninstall
 ```
 
+### Linux Install (`sudo apt install locker` — Debian / Ubuntu)
+
+Add the `locker` APT repository once:
+
+```bash
+echo "deb [trusted=yes] https://karan-k-code.github.io/locker stable main" | sudo tee /etc/apt/sources.list.d/locker.list
+sudo apt update
+sudo apt install -y locker
+```
+
+Or install directly from the `.deb` package:
+
+```bash
+curl -LO https://karan-k-code.github.io/locker/pool/main/l/locker/locker_2.1.3_amd64.deb
+sudo apt install -y ./locker_2.1.3_amd64.deb
+```
+
+*(For ARM64 Linux such as Raspberry Pi or ARM servers, download `locker_2.1.3_arm64.deb`.)*
+
 ### macOS & Linux Install (Portable Binaries)
 
 Download `locker-macos-arm64` (Apple Silicon M1–M4), `locker-macos-x64` (Intel Mac), or `locker-linux-x64` from [GitHub Releases](https://github.com/karan-k-code/locker/releases):
